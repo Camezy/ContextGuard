@@ -155,16 +155,18 @@ class VoyageEmbedder:
             result = self.client.embed(texts, model=self.model, input_type="document")
             return result.embeddings
 
-        # Fallback: deterministic hash-based pseudo-embeddings (for dev only)
-        # These are NOT real semantic embeddings — install voyageai for real use
-        import struct
+        # Fallback: safe deterministic pseudo-embeddings (dev only)
+        # NOT semantic — add VOYAGE_API_KEY for real embeddings
         import math
         embeddings = []
         for text in texts:
-            h = hashlib.sha256(text.encode()).digest()
-            vals = struct.unpack("32f", h * 4)[:128]
-            norm = math.sqrt(sum(v*v for v in vals))
-            embeddings.append([v/norm for v in vals])
+            vals = []
+            seed = hashlib.sha256(text.encode()).hexdigest()
+            for i in range(128):
+                h = int(hashlib.md5(f"{seed}{i}".encode()).hexdigest(), 16)
+                vals.append((h % 20000) / 10000.0 - 1.0)
+            norm = math.sqrt(sum(v * v for v in vals)) or 1.0
+            embeddings.append([v / norm for v in vals])
         return embeddings
 
     def embed_query(self, query: str) -> list[float]:
