@@ -115,9 +115,26 @@ export default function ContextGuardUI() {
           <p style={{ fontSize: 12, color: "#4D7A4D", margin: "0 0 12px", lineHeight: 1.5 }}>
             Paste any of these as the document text to test the pipeline:
           </p>
-          {["Ada Metformin Guidelines", "HIPAA Privacy Rule §164", "FDA Drug Approval Process"].map(name => (
-            <button key={name} style={{ ...S.btnAlt, marginBottom: 8, textAlign: "left" as const }}>
-              {name} →
+          {[
+            {
+              name: "Ada Metformin Guidelines",
+              text: "Metformin is the preferred initial pharmacological agent for type 2 diabetes management. Contraindications include eGFR below 30 mL/min/1.73m2 due to risk of lactic acidosis. For patients with eGFR 30-45, metformin can be continued with caution. Common side effects include gastrointestinal symptoms, minimized by taking with meals."
+            },
+            {
+              name: "HIPAA Privacy Rule §164",
+              text: "Under HIPAA's Privacy Rule (45 CFR §164), covered entities must limit disclosure of Protected Health Information (PHI) to the minimum necessary for the intended purpose. Patient authorization is required for uses beyond treatment, payment, or healthcare operations. Entities must maintain an accounting of disclosures and implement administrative, physical, and technical safeguards to prevent unauthorized access."
+            },
+            {
+              name: "FDA Drug Approval Process",
+              text: "The FDA drug approval process requires a sponsor to complete preclinical testing, then submit an Investigational New Drug (IND) application before human trials begin. Clinical trials proceed through three phases assessing safety, efficacy, and dosing in progressively larger populations. Following successful trials, a New Drug Application (NDA) is submitted for FDA review, which may take 6-10 months before approval or rejection."
+            }
+          ].map(doc => (
+            <button
+              key={doc.name}
+              style={{ ...S.btnAlt, marginBottom: 8, textAlign: "left" as const }}
+              onClick={() => setDocText(doc.text)}
+            >
+              {doc.name} →
             </button>
           ))}
         </div>

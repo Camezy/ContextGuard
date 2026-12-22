@@ -141,6 +141,8 @@ class VoyageEmbedder:
     def __init__(self):
         try:
             import voyageai
+            if not os.environ.get("VOYAGE_API_KEY"):
+                raise ImportError("VOYAGE_API_KEY not set")
             self.client = voyageai.Client(api_key=os.environ.get("VOYAGE_API_KEY", ""))
             self.model = "voyage-large-2"
             self.available = True
@@ -222,7 +224,7 @@ class ChromaVectorStore:
             results = self.collection.query(
                 query_embeddings=[embedding],
                 n_results=n_results,
-                include=["documents", "distances", "metadatas"]
+                include=["documents", "distances", "metadatas", "embeddings"]
             )
             output = []
             for i, doc in enumerate(results["documents"][0]):
@@ -235,7 +237,8 @@ class ChromaVectorStore:
                     doc_id=meta["doc_id"],
                     text=doc,
                     page=meta.get("page", 0),
-                    start_char=0
+                    start_char=0,
+                    embedding=list(results["embeddings"][0][i])
                 )
                 output.append(RetrievalResult(chunk=chunk, similarity=similarity))
             return output
@@ -264,8 +267,8 @@ class ComplianceGuardrails:
 
     Layer 1 — Hallucination detection:
       After generation, we compute cosine similarity between the response
-      embedding and the top-3 retrieved chunks. If the max similarity falls
-      below 0.72, the response is flagged as high-risk. This catches the most
+      embedding and the top-3 retrieved chunks. Max similarity below 0.65 is
+      high risk, below 0.80 is medium. These thresholds are not yet calibrated. This catches the most
       common failure mode: confident answers from insufficient retrieval.
 
       Limitation (and we document this honestly): It misses cases where the
@@ -315,11 +318,16 @@ Respond ONLY with valid JSON in this exact format:
             nb = math.sqrt(sum(x*x for x in b))
             return dot / (na * nb) if na and nb else 0
 
+        # A chunk without an embedding cannot support the answer. Never compare
+        # the answer with itself.
         similarities = [
-            cosine(response_embedding, r.chunk.embedding or response_embedding)
+            cosine(response_embedding, r.chunk.embedding)
             for r in retrieved_chunks[:3]
+            if r.chunk.embedding is not None and len(r.chunk.embedding) > 0
         ]
-        max_sim = max(similarities) if similarities else 0.0
+        if not similarities:
+            return 0.0, "high"
+        max_sim = max(similarities)
 
         if max_sim >= 0.80:
             risk = "low"
@@ -341,7 +349,7 @@ Respond ONLY with valid JSON in this exact format:
                     "content": f"{self.HEALTHCARE_RULES}\n\nRESPONSE TO REVIEW:\n{response_text}"
                 }]
             )
-            raw = result.content[0].text.strip()
+            raw = "".join(b.text for b in result.content if b.type == "text").strip()
             # Strip fences if present
             if raw.startswith("```"):
                 raw = "\n".join(raw.split("\n")[1:-1])
@@ -464,16 +472,21 @@ Never make clinical recommendations — refer to licensed clinicians for those."
         user_msg = f"""Source documents:\n\n{context}\n\n---\n\nQuestion: {question}"""
 
         response = self.client.messages.create(
-            model="claude-sonnet-4-5",
-            max_tokens=1024,
+            model="claude-sonnet-5-6",
+            max_tokens=16000,  # thinking is always on and counts toward this
             system=system,
             messages=[{"role": "user", "content": user_msg}]
         )
-        answer = response.content[0].text
+        answer = "".join(b.text for b in response.content if b.type == "text")
 
         # 5. Hallucination check
-        answer_embedding = self.embedder.embed_query(answer)
-        confidence, hallu_risk = self.guardrails.check_hallucination(answer_embedding, results)
+        # Embed the answer the same way as the chunks. Without real embeddings
+        # the similarity is meaningless, so report it as unverified (high risk).
+        if self.embedder.available:
+            answer_embedding = self.embedder.embed([answer])[0]
+            confidence, hallu_risk = self.guardrails.check_hallucination(answer_embedding, results)
+        else:
+            confidence, hallu_risk = 0.0, "high"
 
         # 6. Constitutional AI filter
         safety_passed, safety_flags = self.guardrails.constitutional_filter(answer)
